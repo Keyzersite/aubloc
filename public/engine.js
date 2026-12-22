@@ -88,6 +88,18 @@ export function nearest(airports, lat, lon, max = 9000) {
 }
 export const airport = (airports, code) => { const c = String(code || '').toUpperCase(); return airports.find(a => a[0] === c || (a[1] && a[1] === c)) || null; };
 
+const flat = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** Cherche par code OACI, code IATA, ville ou nom. */
+export function findAirports(airports, query, max = 7) {
+  const q = flat(query), C = q.toUpperCase(); if (q.length < 2) return [];
+  const o = []; for (const a of airports) {
+    let s = a[0] === C ? 0 : a[1] === C ? (C.startsWith('LF') ? 4 : 1) : 9; if (s === 9 && !q.includes(' ') && a[0].startsWith(C)) s = 3;
+    if (s === 9) { a.f ||= [flat(a[5]), flat((a[7] || '') + ' ' + (a[8] || ''))]; const [c, n] = a.f; s = c === q ? 2 : c.startsWith(q) || n.startsWith(q) ? 4 : (' ' + c + ' ' + n).includes(' ' + q) ? 5 : 9; }
+    if (s < 9) o.push([s * 4 + (a[1] ? 0 : 2) + (a[6] === 'FR' ? 0 : 1), a]);
+  }
+  return o.sort((x, y) => x[0] - y[0] || x[1][0].localeCompare(y[1][0])).slice(0, max).map(([, a]) => ({ icao: a[0], iata: a[1], city: a[5].split(',')[0], name: a[7] || '', country: a[6] }));
+}
+
 // --- Heures estimées ---------------------------------------------------------
 export function eta(ac, dest, now, type) {
   const d = dist(ac.lat, ac.lon, dest.lat, dest.lon) / NM;

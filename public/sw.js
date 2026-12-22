@@ -1,4 +1,4 @@
-const C = 'aubloc-9', CORE = ['./', 'style.css', 'app.js', 'api.js', 'charte.js', 'capture.js', 'engine.js', 'demo.js', 'demo-api.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'fonts/b612-400.woff2', 'fonts/b612-700.woff2', 'fonts/b612mono-700.woff2', 'icons/icon-192.png'];
+const C = 'aubloc-10', CORE = ['./', 'style.css', 'app.js', 'api.js', 'charte.js', 'capture.js', 'engine.js', 'demo.js', 'demo-api.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'fonts/b612-400.woff2', 'fonts/b612-700.woff2', 'fonts/b612mono-700.woff2', 'icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(CORE))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {

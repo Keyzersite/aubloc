@@ -10,7 +10,7 @@ const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, header
 const CFG = { lead: 30, lead2: 10, stdLead: 30, watch: { on: true, from: 6, to: 23, unk: false }, taxi: 6, base: 'LFPB', mine: 'Jet Aviation', spots: [], icons: [], notify: { unplanned: true, tojet: true, soon2: true, mismatch: true, swap: true, notoff: true, elsewhere: true, leave: true, takeoff: true, seen: true, appr: false, soon: true, landing: true, bloc: true, delay: true, goaround: true, std: true, offblock: false, gone: true, squawk: true } };
 const MAXV = 200, rwCache = {};
 const runways = c => rwCache[c] ||= E.toRw(RUNWAYS[c]);
-const apt = c => { const a = E.airport(AIRPORTS, c); return a && { icao: a[0], iata: a[1], lat: a[2], lon: a[3], elev: a[4], city: a[5].split(',')[0] }; };
+const apt = c => { const a = E.airport(AIRPORTS, c); return a && { icao: a[0], iata: a[1], lat: a[2], lon: a[3], elev: a[4], city: a[5].split(',')[0], name: a[7] || '' }; };
 
 export default {
   async fetch(req, env) {
@@ -78,6 +78,7 @@ export class Tracker extends DurableObject {
         const w = apt(u.searchParams.get('ap')), idle = now - this.seen > 60000 || (w && w.icao !== this.view?.icao);
         if (w?.icao !== this.view?.icao) { this.local = []; this.localAt = 0; } this.view = w; this.seen = now; if (idle || !(await this.ctx.storage.getAlarm())) await this.wake(); return json(this.state(now, me, u.searchParams.get('sel')));
       }
+      if (p === 'airports') return json({ list: E.findAirports(AIRPORTS, (u.searchParams.get('q') || '').slice(0, 40)) });
       if (p.startsWith('airport/')) { const a = apt(p.slice(8)); return a ? json(a) : json({ error: 'Code d’aéroport inconnu' }, 404); }
       if (p === 'team' && M === 'POST') {
         if (!me.admin) return no(); const { name, id } = await req.json(), n = String(name || '').trim().slice(0, 24); let x = this.team.find(q => q.id === id);
@@ -194,7 +195,7 @@ export class Tracker extends DurableObject {
     };
   }
   names() {
-    const o = {}, put = c => { if (c && !o[c]) { const a = E.airport(AIRPORTS, c); if (a) o[c] = [a[5].split(',')[0], a[2], a[3]]; } };
+    const o = {}, put = c => { if (c && !o[c]) { const a = E.airport(AIRPORTS, c); if (a) o[c] = [a[5].split(',')[0], a[2], a[3], a[7] || '']; } };
     for (const v of this.visits.values()) { put(v.from); put(v.to); put(v.dest); v.st.events.forEach(e => put(e.ap)); }
     put(this.cfg.base); put(this.view?.icao); return o;
   }

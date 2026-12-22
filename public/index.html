@@ -10,23 +10,23 @@
 <div id="app" hidden>
   <header>
     <div class="top"><b class="logo">AuBloc</b><div class="clock"><span id="clock"></span><small id="utc"></small></div></div>
-    <form id="quick"><label class="sr" for="reg">Immatriculation ou code OACI d’aéroport</label><input id="reg" placeholder="Immat ou aéroport" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12"><button id="qb">Ajouter</button></form>
+    <form id="quick"><label class="sr" for="reg">Chercher un avion ou un aéroport</label><div class="cb"><input id="reg" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40"></div><button id="qb">Chercher</button><button type="button" class="i" data-h="search" aria-label="Aide : recherche">i</button></form>
     <div class="nt"><p id="wx" hidden></p><button id="sim" hidden>Quitter</button></div>
   </header>
   <main>
     <section id="v-vols" class="view">
       <div class="bar"><div class="seg" id="dirs" role="group" aria-label="Arrivées ou départs"><button data-d="all">Tout</button><button data-d="in">Arrivées</button><button data-d="out">Départs</button><button data-d="me" id="dme" hidden>À moi</button></div>
-        <details id="more"><summary id="fsum">Filtrer</summary><div class="fgrid">
-          <label>Recherche<input id="f-q" placeholder="Immat, ville, poste"></label>
-          <label>Société<select id="f-co"></select></label><label>Aéroport<select id="f-ap"></select></label><label>Service à faire<select id="f-svc"></select></label>
-          <button id="clear" class="warn">Vider ma liste</button>
+        <details id="more"><summary id="fsum">Filtrer ma liste</summary><div class="fgrid">
+          <div class="fl"><span><label for="f-q">Chercher dans ma liste</label><button type="button" class="i" data-h="fq" aria-label="Aide : chercher dans ma liste">i</button></span><input id="f-q" placeholder="F-HABC, PC12, M2…" autocomplete="off"></div>
+          <div class="fl"><span><label for="f-co">Garé ou prévu chez (FBO)</label><button type="button" class="i" data-h="fco" aria-label="Aide : société">i</button></span><select id="f-co"></select></div><div class="fl"><span><label for="f-ap">Aéroport</label><button type="button" class="i" data-h="fap" aria-label="Aide : aéroport">i</button></span><div class="cb"><input id="f-ap" placeholder="LFPB ou Nice" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40"></div></div><div class="fl"><span><label for="f-svc">Service pas encore fait</label><button type="button" class="i" data-h="fsvc" aria-label="Aide : service">i</button></span><select id="f-svc"></select></div>
+          <button type="button" id="fclr" hidden>Effacer les filtres</button>
         </div></details></div>
       <div id="list"></div>
     </section>
     <section id="v-ap" class="view" hidden>
       <div id="v-import"></div><div id="ap-hd"></div>
       <div class="fgrid" id="ap-f"><label>Étape<select id="a-ph"><option value="">Toutes</option><option value="in">Semblent arriver</option><option value="gnd">Au sol</option><option value="air">Autres en vol</option></select></label>
-      <label>Société (avions au sol)<select id="a-co"></select></label><label>Recherche<input id="a-q" placeholder="Immat, type, indicatif"></label>
+      <label>Garé chez (FBO)<select id="a-co"></select></label><label>Recherche<input id="a-q" placeholder="Immat, type, indicatif"></label>
       <label class="ck"><input type="checkbox" id="a-biz" checked>Aviation d’affaires seulement</label></div>
       <div id="ap-list"></div>
     </section>
@@ -47,6 +47,7 @@
 </div>
 <form id="login" hidden><b class="logo">AuBloc</b><p id="l-txt"></p><div id="lname" hidden><label for="name">Prénom</label><input id="name" autocomplete="given-name" maxlength="24"></div><label for="code">Code</label><input id="code" type="password" minlength="6" autocomplete="current-password" required><button>Entrer</button><p id="l-err" role="alert"></p></form>
 <div id="vac" hidden></div>
+<div id="tip" role="tooltip" hidden></div>
 <div id="toast" role="status"></div>
 <script src="vendor/leaflet.js"></script><script type="module" src="app.js"></script>
 </body></html>

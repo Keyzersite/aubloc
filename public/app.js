@@ -14,6 +14,48 @@ function toast(t, warn) { const d = document.createElement('div'); d.textContent
 async function call(m, p, b) { const r = await api.call(m, p, b); if (r.status === 401) { login(); throw Error('401'); } if (r.data.error && r.data.error !== 'nokey') { toast(r.data.error, 1); throw Error(r.data.error); } return r.data; }
 const act = async (m, p, b) => { const r = await call(m, p, b); await refresh(); return r; };
 
+// --- Bulles d'aide : survol à la souris, appui au doigt, focus au clavier ----------
+const HELP = {
+  search: ['Chercher un avion ou un aéroport', '<b>Un avion</b> : tape son immatriculation, par exemple F-HABC. Il s’ajoute à ta journée et il est suivi.<br><b>Un aéroport</b> : tape son code (LFPB) ou son nom (Nice). Tu vois les avions sur place et tu ajoutes ceux que tu veux.<br>Choisis ensuite dans les propositions.'],
+  fq: ['Chercher dans ma liste', 'Garde seulement les avions de ta journée qui contiennent ce texte : immatriculation, type, ville, numéro de vol ou poste.'],
+  fco: ['Garé ou prévu chez', 'Le FBO est la société qui s’occupe de l’avion au sol : Jet Aviation, Signature… Au parking, l’appli le sait grâce à la position. Avant, elle utilise le planning ou la dernière visite.'],
+  fap: ['Aéroport', 'Garde les avions qui viennent de cet aéroport, qui y vont ou qui y sont suivis. Tape un code OACI (4 lettres) ou un nom de ville.'],
+  fsvc: ['Service pas encore fait', 'Garde les avions pour lesquels ce service reste à cocher, par exemple tous ceux qui attendent le GPU.'],
+  veille: ['Veille des imprévus', 'L’appli regarde les avions qui arrivent, même fermée. Ceux qui vont dans ta zone sans être au planning passent en rouge et tu reçois une alerte.'],
+  zones: ['Emplacements des sociétés', 'Une zone est un cercle sur le parking. Un avion arrêté dedans est « garé chez » cette société. Sans ta zone, les imprévus ne peuvent pas être reconnus.'],
+  delais: ['Délais', 'Combien de minutes avant l’atterrissage ou le départ tu veux être prévenu. Le roulage est le temps entre la piste et le parking : il sert à estimer l’heure d’arrivée au poste.'],
+  base: ['Aéroport par défaut', 'L’aéroport où tu travailles. Les avions que tu ajoutes y sont suivis, et la veille le surveille.'],
+  radar: ['Société inconnue', 'Ces avions arrivent à ton aéroport, mais rien ne dit encore chez qui ils vont. Ajoute ceux qui t’intéressent.'],
+};
+const info = k => `<button type="button" class="i" data-h="${k}" aria-label="Aide : ${HELP[k][0]}">i</button>`;
+let tipFor = null, tipT, tipStick = false;
+function showTip(b, stick) {
+  const h = HELP[b.dataset.h], t = $('tip'); if (!h) return; clearTimeout(tipT); tipFor = b; tipStick = stick; t.innerHTML = `<b>${h[0]}</b><p>${h[1]}</p>`; t.hidden = false; b.setAttribute('aria-expanded', 'true');
+  const r = b.getBoundingClientRect(), w = Math.min(330, innerWidth - 20); t.style.width = w + 'px'; t.style.left = Math.max(10, Math.min(innerWidth - w - 10, r.left + r.width / 2 - w / 2)) + 'px'; const H = t.offsetHeight; t.style.top = (r.bottom + 6 + H < innerHeight ? r.bottom + 6 : Math.max(10, r.top - H - 6)) + 'px';
+}
+function hideTip() { clearTimeout(tipT); $('tip').hidden = true; tipFor?.setAttribute('aria-expanded', 'false'); tipFor = null; tipStick = false; }
+document.addEventListener('click', e => { const b = e.target.closest?.('.i'); if (b) { e.preventDefault(); e.stopPropagation(); return tipFor === b && tipStick ? hideTip() : showTip(b, true); } if (tipFor) hideTip(); }, true);
+document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const b = e.target.closest?.('.i'); if (b && tipFor !== b) { clearTimeout(tipT); tipT = setTimeout(() => showTip(b, false), 180); } else if (tipFor && !tipStick && !b && !e.target.closest?.('#tip')) { clearTimeout(tipT); tipT = setTimeout(hideTip, 200); } else if (!b) clearTimeout(tipT); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') hideTip(); }); addEventListener('scroll', () => tipFor && hideTip(), true);
+
+// --- Champ avec propositions ------------------------------------------------------
+const airportsOf = async q => { q = q.trim(); if (q.length < 2) return []; const r = await api.call('GET', 'airports?q=' + encodeURIComponent(q)); return r.data.list || []; };
+const apOpt = (a, sub) => ({ k: 'ap', v: a.icao, a, main: `${a.icao} · ${a.city}`, sub: sub || [a.name && a.name !== a.city ? a.name : '', a.iata].filter(Boolean).join(' · ') });
+/** options(texte) → propositions ; pick(option) est appelé au choix. */
+function combo(input, options, pick) {
+  if (input.combo) return input.combo; const box = document.createElement('div'), id = 'cb' + Math.random().toString(36).slice(2, 7); box.className = 'opts'; box.id = id; box.setAttribute('role', 'listbox'); box.hidden = true; input.after(box); if (getComputedStyle(input.parentNode).position === 'static') input.parentNode.style.position = 'relative';
+  Object.entries({ role: 'combobox', 'aria-controls': id, 'aria-expanded': 'false', 'aria-autocomplete': 'list' }).forEach(([k, v]) => input.setAttribute(k, v)); let list = [], at = -1, n = 0, t;
+  const close = () => { n++; clearTimeout(t); box.hidden = true; at = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); };
+  const mark = i => { at = i; [...box.children].forEach((c, j) => c.setAttribute('aria-selected', j === i)); if (i >= 0) { input.setAttribute('aria-activedescendant', id + i); box.children[i].scrollIntoView({ block: 'nearest' }); } };
+  const load = async () => { const my = ++n, q = input.value; let l = []; try { l = await options(q); } catch {} if (my !== n) return list; list = l; box.innerHTML = l.map((o, i) => `<div role="option" id="${id}${i}" data-o="${i}" aria-selected="false" class="o-${o.k}"><b>${esc(o.main)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</div>`).join('') || (q.trim().length > 1 ? '<p>Aucun résultat. Essaie un code OACI (LFMN) ou une ville.</p>' : ''); at = -1; box.hidden = !box.innerHTML; input.setAttribute('aria-expanded', String(!box.hidden)); return l; };
+  const choose = o => { close(); pick(o); };
+  input.addEventListener('input', () => { clearTimeout(t); n++; t = setTimeout(load, 130); }); input.addEventListener('focus', () => { if (input.value.trim().length > 1) load(); }); input.addEventListener('blur', () => setTimeout(close, 180));
+  input.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (box.hidden || !list.length) return; e.preventDefault(); mark((at + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length); } else if (e.key === 'Enter' && at >= 0 && !box.hidden) { e.preventDefault(); choose(list[at]); } else if (e.key === 'Escape') close(); });
+  box.addEventListener('pointerdown', e => e.preventDefault()); box.addEventListener('click', e => { const o = e.target.closest('[data-o]'); if (o) choose(list[o.dataset.o]); });
+  return input.combo = { load, close, choose };
+}
+const apField = i => combo(i, async q => (await airportsOf(q)).map(a => apOpt(a)), o => { i.value = o.v; i.dispatchEvent(new Event('change', { bubbles: true })); });
+
 // --- Heures saisies : « 14:30 » heure locale, « 14:30Z » en UTC, au plus près de maintenant
 const MO = { jan: 0, janv: 0, feb: 1, fev: 1, fevr: 1, mar: 2, mars: 2, apr: 3, avr: 3, avri: 3, may: 4, mai: 4, jun: 5, juin: 5, jul: 6, juil: 6, aug: 7, aou: 7, aout: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };
 function when(s) {
@@ -33,6 +75,7 @@ const base = () => S.cfg.base, ap = c => { const a = S.names[c]; return a && { i
 const co = v => E.company(v, S.cfg.spots, S.hist), HOW = { vu: '', prevu: ' (prévu)', habituel: ' (d’habitude)' };
 const coText = v => { const c = co(v); return c ? (c.how === 'vu' ? 'Garé chez ' : '') + c.n + HOW[c.how] : E.isParked(v) ? 'Société à confirmer' : ''; };
 const companies = () => [...new Set([S.cfg.mine, ...E.COMPANIES, ...S.cfg.spots.map(z => z.n), ...S.visits.map(v => v.handler).filter(Boolean)])];
+let fap = null;                                                                        // aéroport filtré : {icao, city}
 const T = v => E.times(v, S.cfg), late = v => { const t = T(v).land; return v.sta && t && !t.plan ? Math.round((t.t - v.sta) / MIN) : null; };
 const todo = v => v.services.filter(s => !s.done).length;
 const inKey = v => T(v).bloc?.t ?? v.std ?? 9e15;
@@ -67,10 +110,10 @@ function moves(v) {
   return o;
 }
 function shown() {
-  const q = $('f-q').value.trim().toLowerCase(), sv = $('f-svc').value, fc = $('f-co').value, fa = $('f-ap').value;
+  const q = $('f-q').value.trim().toLowerCase(), sv = $('f-svc').value, fc = $('f-co').value, fa = fap;
   return S.visits.filter(v => {
     if (q && ![v.reg, E.bare(v.reg), v.type, E.typeName(v.type), v.stand, v.notes, v.cs, v.from, v.to, v.dest, city(v.from), city(v.to), city(v.dest), co(v)?.n].join(' ').toLowerCase().includes(q)) return false;
-    if (fa && v.dest !== fa) return false; if (fc && (fc === '?' ? co(v) : co(v)?.n !== fc)) return false;
+    if (fa && ![v.dest, v.from, v.to].includes(fa.icao)) return false; if (fc && (fc === '?' ? co(v) : co(v)?.n !== fc)) return false;
     return !(sv && !v.services.some(s => s.n === sv && !s.done));
   });
 }
@@ -87,19 +130,20 @@ function fill(id, o) { const e = $(id), k = JSON.stringify(o); if (e.k === k || 
 function radar() {
   if (S.watching && !S.cfg.spots.some(z => z.n === S.cfg.mine)) return `<p class="al">Place la zone ${esc(S.cfg.mine)} dans Réglages pour repérer les imprévus.</p>`;
   const r = S.radar || []; if (!r.length) return S.watching ? `<p class="wn">Veille active : les imprévus pour ${esc(S.cfg.mine)} s’affichent en rouge en haut.</p>` : S.cfg.watch.on ? `<p class="wn">Veille des imprévus en pause. Elle reprend à ${S.cfg.watch.from} h.</p>` : '<p class="wn">Veille des imprévus coupée dans Réglages.</p>';
-  return `<details id="rad" ${$('rad')?.open ? 'open' : ''}><summary>${r.length} autre${r.length > 1 ? 's' : ''} arrivée${r.length > 1 ? 's' : ''}, société inconnue</summary>${r.map(q => `<div class="ar"><span class="plate">${esc(q.reg)}</span><button class="pri" data-take="${esc(q.reg)}">Ajouter</button><span class="meta"><span>${esc(E.typeName(q.type) || 'Type inconnu')}</span><span>${q.phase === 'bloc' ? 'garé' : q.phase === 'taxiin' ? 'atterri, roule' : q.eta ? `atterrissage vers ${hm(q.eta)}` : 'en finale'}</span></span></div>`).join('')}</details>`;
+  return `<details id="rad" ${$('rad')?.open ? 'open' : ''}><summary>${r.length} autre${r.length > 1 ? 's' : ''} arrivée${r.length > 1 ? 's' : ''}, société inconnue ${info('radar')}</summary>${r.map(q => `<div class="ar"><span class="plate">${esc(q.reg)}</span><button class="pri" data-take="${esc(q.reg)}">Ajouter</button><span class="meta"><span>${esc(E.typeName(q.type) || 'Type inconnu')}</span><span>${q.phase === 'bloc' ? 'garé' : q.phase === 'taxiin' ? 'atterri, roule' : q.eta ? `atterrissage vers ${hm(q.eta)}` : 'en finale'}</span></span></div>`).join('')}</details>`;
 }
 function drawList() {
   const names = [...new Set(S.visits.flatMap(v => v.services.map(s => s.n)))].sort();
-  fill('f-co', [['', 'Toutes'], ...companies().map(c => [c, c]), ['?', 'Pas encore connue']]); fill('f-ap', [['', 'Tous'], ...[...new Set(S.visits.map(v => v.dest))].map(c => [c, place(c)])]); fill('f-svc', [['', 'Tous'], ...names.map(n => [n, n])]);
-  const nf = ['f-q', 'f-co', 'f-ap', 'f-svc'].filter(i => $(i).value).length; $('fsum').textContent = nf ? `Filtres (${nf})` : 'Filtrer';
+  fill('f-co', [['', 'Toutes'], ...companies().map(c => [c, c]), ['?', 'Pas encore connue']]); fill('f-svc', [['', 'Tous'], ...names.map(n => [n, n])]);
+  const act1 = [$('f-q').value.trim() && `« ${$('f-q').value.trim()} »`, $('f-co').value && ($('f-co').value === '?' ? 'FBO inconnu' : 'chez ' + $('f-co').value), fap && `${fap.icao} ${fap.city}`, $('f-svc').value && $('f-svc').value + ' à faire'].filter(Boolean);
+  $('fsum').textContent = act1.length ? 'Filtré : ' + act1.join(', ') : 'Filtrer ma liste'; $('fclr').hidden = !act1.length; $('more').hidden = !S.visits.length && !act1.length;
   const hot = shown().filter(fresh), all = shown().filter(v => !fresh(v)).flatMap(moves), k = m => m.t ?? 9e15, cur = all.filter(m => !m.done && !m.v.fin).sort((a, b) => k(a) - k(b) || (a.dir === 'out' ? -1 : 1)), old = all.filter(m => m.done || m.v.fin).sort((a, b) => k(b) - k(a));
   if (dir === 'me' && !crew()) dir = 'all'; $('dme').hidden = !crew(); const ok = (m, d) => d === 'all' || (d === 'me' ? mineV(m.v) : m.dir === d);
   for (const b of $('dirs').children) { const d = b.dataset.d; b.setAttribute('aria-pressed', d === dir); b.textContent = { all: 'Tout', in: 'Arrivées', out: 'Départs', me: 'À moi' }[d] + ' ' + cur.filter(m => ok(m, d)).length; }
   const f = m => ok(m, dir); let day = '', h = '';
   for (const m of cur.filter(f)) { const d = m.t ? dayName(m.t) : 'Sans heure'; if (d !== day) h += `<h2 class="day">${esc(day = d)}</h2>`; h += row(m); }
   const o = old.filter(f), open = $('old')?.open;
-  $('list').innerHTML = !S.visits.length ? '<div class="empty"><h2>Aucun avion</h2><p>Tape une immatriculation en haut, ou va dans Ajouter et mets une capture de ton planning.</p></div>' + radar() : (hot.length ? `<h2 class="day">Pas au planning</h2>${hot.map(v => row(moves(v)[0])).join('')}` : '') + (h || '<p class="empty">Rien à venir ici.</p>') + radar() + (o.length ? `<details id="old" ${open ? 'open' : ''}><summary>Déjà fait (${o.length})</summary>${o.map(row).join('')}</details>` : '');
+  $('list').innerHTML = !S.visits.length ? '<div class="empty"><h2>Aucun avion</h2><p>Tape une immatriculation en haut, ou va dans Ajouter et mets une capture de ton planning.</p></div>' + radar() : (hot.length ? `<h2 class="day">Pas au planning</h2>${hot.map(v => row(moves(v)[0])).join('')}` : '') + (h || (act1.length ? `<p class="empty">Aucun avion de ta liste ne correspond.${fap ? `<br><button class="pri" data-goap="${esc(fap.icao)}" style="margin-top:12px">Voir les avions à ${esc(fap.city)}</button>` : ''}</p>` : '<p class="empty">Rien à venir ici.</p>')) + radar() + (o.length ? `<details id="old" ${open ? 'open' : ''}><summary>Déjà fait (${o.length})</summary>${o.map(row).join('')}</details>` : '');
 }
 
 // --- Détail --------------------------------------------------------------------
@@ -218,7 +262,7 @@ const pop = a => { const d = document.createElement('div'); d.innerHTML = `<b>${
 const arriving = (a, w) => !a.ground && a.d < 80 * E.NM && a.alt < 24000 && (a.vs ?? 0) < 300 && E.angle(a.trk ?? 0, E.bearing(a.lat, a.lon, w.lat, w.lon)) < 70 && (a.alt < 12000 || (a.vs ?? 0) < -400) ? E.eta(a, w, now(), a.type) : null;
 function drawAp() {
   if (!S || tab !== 'ap') return; const w = ap(view), ready = w && S.view?.icao === view; fill('a-co', [['', 'Toutes'], ...companies().map(c => [c, c]), ['?', 'Emplacement inconnu']]);
-  $('ap-hd').innerHTML = `<h2>Choisir parmi les avions : ${esc(place(view))}</h2><p>${api.plan ? 'Dans la vraie appli, les avions présents en direct s’affichent ici, avec un bouton Ajouter.' : 'Avions vus en direct. Pour un autre aéroport, tape son code OACI en haut.'}</p>${view !== base() ? `<div class="row"><button data-base="${esc(view)}">Toujours utiliser ${esc(view)}</button></div>` : ''}`;
+  $('ap-hd').innerHTML = `<h2>Choisir parmi les avions : ${esc(place(view))}</h2><p>${api.plan ? 'Dans la vraie appli, les avions présents en direct s’affichent ici, avec un bouton Ajouter.' : 'Avions vus en direct. Pour un autre aéroport, tape son code ou son nom dans la recherche en haut.'}</p>${view !== base() ? `<div class="row"><button data-base="${esc(view)}">Toujours utiliser ${esc(view)}</button></div>` : ''}`;
   $('ap-f').hidden = !!api.plan; if (api.plan) { $('ap-list').innerHTML = ''; return; }
   if (!ready) { $('ap-list').innerHTML = '<p class="empty">Recherche des avions…</p>'; return; }
   const q = E.bare($('a-q').value), ph = $('a-ph').value, fc = $('a-co').value, G = { in: [], gnd: [], air: [] }, mine = new Set(S.visits.filter(v => !v.fin).map(v => E.bare(v.reg)));
@@ -324,16 +368,17 @@ async function drawCfg() {
   <details><summary>Dernières actions</summary><ul class="tl">${S.log.map(x => `<li><span class="num">${hm(x.t)}</span><span>${esc(x.who)} ${esc(x.text)}</span></li>`).join('') || '<li>Rien pour l’instant.</li>'}</ul>${S.bin.map(b => `<button data-rb="${esc(b.id)}">Remettre ${esc(b.reg)}</button>`).join(' ')}</details>
   ${api.demo ? '' : '<div class="row"><button id="out">Se déconnecter</button></div>'}
   <div class="adm" ${S.me.admin ? '' : 'hidden'}>
-  <h2>Veille des imprévus</h2><p>Surveille ${esc(city(c.base))} même appli fermée et signale les avions qui viennent chez ${esc(c.mine)} sans être au planning. ${c.spots.some(z => z.n === c.mine) ? '' : '<b class="late">Place d’abord ta zone, plus bas : sans elle, seuls les habitués en vol sont reconnus.</b>'}</p>
+  <h2>Veille des imprévus ${info('veille')}</h2><p>Surveille ${esc(city(c.base))} même appli fermée et signale les avions qui viennent chez ${esc(c.mine)} sans être au planning. ${c.spots.some(z => z.n === c.mine) ? '' : '<b class="late">Place d’abord ta zone, plus bas : sans elle, seuls les habitués en vol sont reconnus.</b>'}</p>
   <label class="sw">Veille active<input type="checkbox" data-w="on" ${c.watch.on ? 'checked' : ''}></label><label class="sw">De (heure)<input type="number" data-w="from" min="0" max="23" value="${c.watch.from}"></label><label class="sw">À (heure)<input type="number" data-w="to" min="1" max="24" value="${c.watch.to}"></label><label class="sw">Prévenir aussi quand la société est inconnue (beaucoup d’alertes)<input type="checkbox" data-w="unk" ${c.watch.unk ? 'checked' : ''}></label>
   <p><small>${Object.values(S.hist).filter(n => n === c.mine).length} habitués connus. Chaque planning importé en ajoute.</small></p>
-  <h2>Délais</h2><label class="sw">Première alerte avant l’atterrissage (min)<input type="number" data-c="lead" min="2" max="90" value="${c.lead}"></label><label class="sw">Dernière alerte (min)<input type="number" data-c="lead2" min="1" max="60" value="${c.lead2}"></label><label class="sw">Rappel avant le départ (min)<input type="number" data-c="stdLead" min="5" max="180" value="${c.stdLead}"></label>
+  <h2>Délais ${info('delais')}</h2><label class="sw">Première alerte avant l’atterrissage (min)<input type="number" data-c="lead" min="2" max="90" value="${c.lead}"></label><label class="sw">Dernière alerte (min)<input type="number" data-c="lead2" min="1" max="60" value="${c.lead2}"></label><label class="sw">Rappel avant le départ (min)<input type="number" data-c="stdLead" min="5" max="180" value="${c.stdLead}"></label>
   <label class="sw">Roulage piste → parking (min)<input type="number" data-c="taxi" min="1" max="30" value="${c.taxi}" ${c.taxiAuto ? 'disabled' : ''}></label><p><small>${c.taxiAuto ? 'Calculé sur les derniers roulages observés.' : 'Se règle tout seul après 5 arrivées observées.'}</small></p>
-  <h2>Aéroport et société</h2><label class="sw">Aéroport par défaut (OACI)<input id="cb" style="width:110px" maxlength="4" value="${esc(c.base)}"></label><label class="sw">Ma société<input id="cm" style="width:180px" maxlength="40" value="${esc(c.mine)}"></label>
-  <h2>Emplacements des sociétés</h2><p>L’appli reconnaît chez qui un avion est garé grâce à ces zones. Elles s’apprennent en choisissant la société sur la fiche d’un avion garé, ou en les plaçant ici sur la carte.</p>${api.demo ? '<p><small>Dans la démo, ces emplacements sont inventés.</small></p>' : ''}
+  <h2>Aéroport et société</h2><label class="sw"><span>Aéroport par défaut ${info('base')}<br><small>${esc(place(c.base))}</small></span><input id="cb" style="width:130px" maxlength="40" placeholder="LFPB" autocomplete="off" value="${esc(c.base)}"></label><label class="sw">Ma société<input id="cm" style="width:180px" maxlength="40" value="${esc(c.mine)}"></label>
+  <h2>Emplacements des sociétés ${info('zones')}</h2><p>L’appli reconnaît chez qui un avion est garé grâce à ces zones. Elles s’apprennent en choisissant la société sur la fiche d’un avion garé, ou en les plaçant ici sur la carte.</p>${api.demo ? '<p><small>Dans la démo, ces emplacements sont inventés.</small></p>' : ''}
   <div class="row"><select id="zn" style="flex:1 1 180px">${companies().map(n => `<option>${esc(n)}</option>`).join('')}</select><button class="pri" id="zs">Placer sur la carte</button></div>
   ${c.spots.map((z, i) => `<div class="sw"><span>${esc(z.n)}<br><small>rayon ${Math.round(z.r)} m</small></span><span class="row" style="margin:0"><button data-zr="${i}" data-d="-20" aria-label="Réduire">−</button><button data-zr="${i}" data-d="20" aria-label="Agrandir">+</button><button data-zv="${i}">Voir</button><button data-zx="${i}" class="warn">Retirer</button></span></div>`).join('') || '<p><small>Aucun emplacement enregistré.</small></p>'}
   ${api.demo ? '' : `<h2>Antenne</h2><p>${S.rx.at && now() - S.rx.at < 60000 ? `Connectée, ${S.rx.n} avions captés.` : S.rx.at ? `Muette depuis ${hm(S.rx.at)}.` : S.rx.key ? 'Clé créée, aucune donnée reçue pour l’instant.' : 'Facultative : une antenne près de l’aéroport donne des heures plus précises. Voir le dossier antenne.'}</p><div class="row"><button id="rk">${S.rx.key ? 'Changer la clé' : 'Créer une clé d’antenne'}</button></div><p id="rkv" style="overflow-wrap:anywhere"></p>`}
+  <h2>Ma liste</h2><div class="row"><button id="clear" class="warn">Vider ma liste</button></div>
   </div>
   <h2>Affichage</h2><div class="seg" id="th">${[['', 'Auto'], ['light', 'Jour'], ['dark', 'Nuit']].map(([k, t]) => `<button data-th="${k}" aria-pressed="${ls.get('theme', '') === k}">${t}</button>`).join('')}</div>
   <h2>Bilan du jour</h2><p>Copie les heures relevées pour ton compte rendu.</p><div class="row"><button id="rep">Copier le bilan</button></div>
@@ -341,10 +386,11 @@ async function drawCfg() {
   <h2>Sources</h2><ul class="feeds">${S.feeds.map(f => `<li><b>${esc(f.id)}</b> ${f.err ? `<span class="warn">en pause (${esc(f.err)})</span>` : f.ok ? `répond, ${hm(f.ok)}` : 'en réserve'}</li>`).join('')}</ul>
   <p><small>Positions : <a href="https://adsb.fi">adsb.fi</a>, <a href="https://airplanes.live">airplanes.live</a>, <a href="https://adsb.lol">adsb.lol</a> (ODbL). Météo : aviationweather.gov. Aéroports : OurAirports. Heures données à titre indicatif, sans valeur opérationnelle officielle. Appli faite maison, sans lien avec un exploitant.</small></p>`;
   const Q = s => $('v-cfg').querySelector(s);
-  $('v-cfg').onchange = async e => { const d = e.target.dataset; if (d.n) await act('PATCH', 'me', { notify: { [d.n]: e.target.checked } }); else if (e.target.id === 'only') await act('PATCH', 'me', { only: e.target.checked }); else if (d.w) { await act('PATCH', 'cfg', { watch: { [d.w]: e.target.type === 'checkbox' ? e.target.checked : e.target.value } }); } else if (d.c) await act('PATCH', 'cfg', { [d.c]: e.target.value }); else if (e.target.id === 'cb') { await act('PATCH', 'cfg', { base: e.target.value.trim().toUpperCase() }); toast('Aéroport enregistré'); if (bg === 'vac') setBase('vac'); } else if (e.target.id === 'cm') { await act('PATCH', 'cfg', { mine: e.target.value }); drawCfg(); } };
+  $('v-cfg').onchange = async e => { const d = e.target.dataset; if (d.n) await act('PATCH', 'me', { notify: { [d.n]: e.target.checked } }); else if (e.target.id === 'only') await act('PATCH', 'me', { only: e.target.checked }); else if (d.w) { await act('PATCH', 'cfg', { watch: { [d.w]: e.target.type === 'checkbox' ? e.target.checked : e.target.value } }); } else if (d.c) await act('PATCH', 'cfg', { [d.c]: e.target.value }); else if (e.target.id === 'cb') { await act('PATCH', 'cfg', { base: e.target.value.trim().toUpperCase().slice(0, 4) }); toast(`Aéroport par défaut : ${place(base())}`); drawCfg(); if (bg === 'vac') setBase('vac'); } else if (e.target.id === 'cm') { await act('PATCH', 'cfg', { mine: e.target.value }); drawCfg(); } };
   if (Q('#pb')) Q('#pb').onclick = async () => { try { await api.push(!on, S.key); toast(on ? 'Notifications coupées ici' : 'Notifications activées'); } catch (e) { toast(e.message, 1); } drawCfg(); };
   if (Q('#rk')) Q('#rk').onclick = async () => { const r = await call('POST', 'rxkey'); Q('#rkv').innerHTML = `Clé, à copier maintenant :<br><b>${esc(r.key)}</b>`; };
   if (Q('#pt')) Q('#pt').onclick = async () => { const r = await call('POST', 'push/test'); toast(r.sent ? 'Essai envoyé' : 'Aucun appareil n’a accepté l’envoi', !r.sent); };
+  if (Q('#clear')) Q('#clear').onclick = wipe;
   if (Q('#ex')) Q('#ex').onclick = swap;
   Q('#zs').onclick = () => { pending = Q('#zn').value; const n = pending; go('map'); pending = n; const a = ap(base()); map.setView([a.lat, a.lon], 15); setBase('sat'); toast(`Touche la carte au milieu du parking ${n}.`); };
   if (Q('#inv')) Q('#inv').onsubmit = async e => { e.preventDefault(); const r = await act('POST', 'team', { name: Q('#iname').value }); await drawCfg(); codeCard(r); };
@@ -380,22 +426,29 @@ async function refresh() {
   if (known) for (const v of d.visits) for (const e of v.st.events) if (!known.has(v.id + e.k + e.t) && !e.manual && d.cfg.notify[e.k] !== false && known.size) { const x = E.describe(e, v, place, hm, S.cfg.mine); toast(`${v.reg} : ${x.title}${x.body ? ', ' + x.body : ''}`); }
   known = ids; draw();
 }
-const isAp = r => /^[A-Z]{3,4}$/.test(r.trim().toUpperCase());
-async function follow(r) {
-  if (isAp(r)) return showAp(r.trim().toUpperCase());
-  const reg = E.normReg(r); if (!E.validReg(reg)) return toast('Écris une immatriculation (F-HABC, N650GD) ou un code OACI (LFPB, LFMN).', 1);
-  const id = await addOne(reg, base()); if (id) open(id);
+/** Propositions du bandeau : mes avions, un avion à ajouter, des aéroports. */
+async function suggest(q) {
+  const b = E.bare(q), reg = E.normReg(q), o = []; if (b.length < 2) return [];
+  for (const v of S.visits.filter(v => !v.fin && E.bare(v.reg).startsWith(b)).slice(0, 4)) o.push({ k: 'open', v: v.id, main: v.reg, sub: 'Déjà dans ma journée, ouvrir la fiche' });
+  const aps = (await airportsOf(q)).map(a => apOpt(a, [a.name && a.name !== a.city ? a.name : '', 'aéroport, voir les avions'].filter(Boolean).join(' · '))), plane = b.length >= 4 && b.length <= 8 && /-|\d/.test(reg) && E.validReg(reg) && !o.some(x => x.main === reg) ? [{ k: 'add', v: reg, main: reg, sub: `Avion, ajouter à ma journée (${city(base())})` }] : [];
+  return [...o, ...(aps.length && !/[-\d]/.test(q) ? [...aps, ...plane] : [...plane, ...aps])];
 }
-$('reg').oninput = () => { $('qb').textContent = isAp($('reg').value) ? 'Voir' : 'Ajouter'; };
-$('quick').onsubmit = async e => { e.preventDefault(); const v = $('reg').value; if (!v.trim()) return $('reg').focus(); await follow(v); $('reg').value = ''; $('reg').blur(); $('qb').textContent = 'Ajouter'; };
-$('clear').onclick = async e => { const b = e.target; if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Confirmer : tout retirer'; setTimeout(() => { delete b.dataset.ok; b.textContent = 'Vider ma liste'; }, 5000); return; } if (!S.me.admin) return toast('Réservé au responsable de l’équipe.', 1); for (const v of S.visits) await call('DELETE', 'visits/' + v.id); await refresh(); toast('Liste vidée'); };
-$('list').onclick = e => { const g = e.target.dataset.take; if (g) { e.target.disabled = true; addOne(g, base()); return; } const b = e.target.closest('[data-id]'); if (b) open(b.dataset.id); };
+const run = async o => { const i = $('reg'); i.value = ''; i.blur(); if (o.k === 'open') return open(o.v); if (o.k === 'ap') return showAp(o.v); const id = await addOne(o.v, base()); if (id) open(id); };
+combo($('reg'), suggest, run);
+$('quick').onsubmit = async e => { e.preventDefault(); const q = $('reg').value; if (!q.trim()) return $('reg').focus(); const l = await suggest(q); if (!l.length) return toast(`Rien trouvé pour « ${q.trim()} ». Tape une immatriculation (F-HABC) ou un aéroport (LFPB, Nice).`, 1); $('reg').combo.close(); run(l[0]); };
+combo($('f-ap'), async q => (await airportsOf(q)).map(a => apOpt(a)), o => { fap = { icao: o.v, city: o.a.city }; $('f-ap').value = o.main; $('f-ap').blur(); drawList(); });
+$('f-ap').addEventListener('input', () => { if (fap) { fap = null; drawList(); } }); $('f-ap').addEventListener('blur', () => setTimeout(() => { if (!fap) $('f-ap').value = ''; }, 200));
+$('fclr').onclick = () => { fap = null; for (const i of ['f-q', 'f-co', 'f-ap', 'f-svc']) $(i).value = ''; drawList(); };
+const hint = () => { $('reg').placeholder = innerWidth < 600 ? 'F-HABC ou LFPB' : 'Avion (F-HABC) ou aéroport (LFPB, Nice)'; }; hint(); addEventListener('resize', hint);
+document.addEventListener('focusin', e => { const i = e.target; if (i.matches?.('#edit [name=from], #edit [name=to], #edit [name=dest], #cb')) apField(i); });
+const wipe = async e => { const b = e.target; if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Confirmer : tout retirer'; setTimeout(() => { delete b.dataset.ok; b.textContent = 'Vider ma liste'; }, 5000); return; } if (!S.me.admin) return toast('Réservé au responsable de l’équipe.', 1); for (const v of S.visits) await call('DELETE', 'visits/' + v.id); await refresh(); toast('Liste vidée'); };
+$('list').onclick = e => { if (e.target.dataset.goap) return showAp(e.target.dataset.goap); const g = e.target.dataset.take; if (g) { e.target.disabled = true; addOne(g, base()); return; } const b = e.target.closest('[data-id]'); if (b) open(b.dataset.id); };
 $('dirs').onclick = e => { const d = e.target.dataset.d; if (d) { dir = d; drawList(); } };
 $('tabs').onclick = e => { const t = e.target.dataset.t; if (t) { if (t === 'vols') sel = null; go(t); draw(); } };
 $('base').onclick = e => { const b = e.target.dataset.b; if (!b) return; refs = null; setBase(b, true); if (api.demo && b !== 'vac') toast('Ce fond s’affiche dans l’appli en ligne, pas dans l’aperçu.'); };
 $('g-lbg').onclick = () => { const a = ap(base()); map.setView([a.lat, a.lon], 14); };
 $('g-all').onclick = () => { const p = S.visits.filter(v => !v.fin && v.st.last).map(v => [v.st.last.lat, v.st.last.lon]); p.length ? map.fitBounds(p, { padding: [50, 50], maxZoom: 14 }) : toast('Aucun de tes avions n’a encore de position.'); };
-for (const i of ['f-q', 'f-svc', 'f-co', 'f-ap']) $(i).addEventListener('input', drawList);
+for (const i of ['f-q', 'f-svc', 'f-co']) $(i).addEventListener('input', drawList);
 for (const i of ['m-all', 'm-biz', 'm-gnd', 'm-air', 'm-alt']) $(i).addEventListener('input', drawMap);
 addEventListener('resize', () => go(tab)); matchMedia('(prefers-color-scheme:dark)').addEventListener('change', theme);
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.id) { refresh().then(() => open(e.data.id)); } });

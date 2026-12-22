@@ -30,7 +30,8 @@ export function demoApi(plan) {
     async call(m, p, b) {
       run(now()); if (p.startsWith('state')) look(); const v = V.find(x => p.startsWith('visits/' + x.id)), ok = data => ({ status: 200, data: structuredClone(data) });
       if (p.startsWith('airport/')) { const a = A.find(x => x[0] === p.slice(8) || x[1] === p.slice(8)); return ok(a ? { icao: a[0], lat: a[2], lon: a[3] } : { error: 'Hors démo' }); }
-      const w = D(p.split('?ap=')[1]);
+      if (p.startsWith('airports?')) return ok({ list: E.findAirports(A.map(a => [...a.slice(0, 7), '']), decodeURIComponent(p.split('q=')[1])) });
+      const w = D(p.split('ap=')[1]);
       if (p.startsWith('state')) return ok({ me, team, only, log, bin, now: now(), visits: V.map(v => ({ ...v, fin: E.finished(v, now()) })), local: w ? local(now(), w) : [], localAt: now(), view: w || null, hist, watching: !plan, radar: E.unsure(scan, hist, cfg.mine), rx: {}, rw: { LFPB: E.RUNWAYS.map(r => [r.a, r.b, r.la, r.lo, r.lb, r.lob]) }, cfg, feeds: [{ id: 'simulateur', ok: now(), err: '' }], metar: null, names });
       if (p === 'visits') { const made = []; for (const x of b.visits) { const c = E.clean(x), old = V.find(q => q.reg === c.reg); if (old) { made.push(old.id); continue; } const live = amb.find(a => a.reg === c.reg) || fl.get(c.reg);
         if (plan) { const v = mk({ ...c, dest: c.dest || cfg.base, sta: x.sta || null, std: x.std || null, created: now() }); if (c.arrived && v.sta) E.mark(v, 'bloc', v.sta, true); made.push(v.id); continue; } if (live) fl.set(c.reg, live); made.push(mk({ ...c, sta: x.sta || null, std: x.std || null, created: now(), dest: c.dest || cfg.base, from: c.from || (live ? '' : 'LFMN') }, live ? null : { t0: now() - 55 * M, out: now() + 120 * M, type: c.type || 'C56X' }).id); } return ok({ made, refus: [] }); }
