@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>AuBloc</title>
+<meta name="claude:search" content="Appli de suivi d'avions pour un agent de piste au Bourget. On saisit une immatriculation et on suit le vol jusqu'au parking : heures de décollage, d'atterrissage et d'arrivée au poste, carte du trafic, passagers, services à cocher, arrivées et départs dans l’ordre. Look panneau d'aéroport jaune et noir.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffd51a"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="AuBloc">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css">
+</head><body>
+<div id="app" hidden>
+  <header>
+    <div class="top"><b class="logo">AuBloc</b><div class="clock"><span id="clock"></span><small id="utc"></small></div></div>
+    <form id="quick"><label class="sr" for="reg">Immatriculation ou code OACI d’aéroport</label><input id="reg" placeholder="Immat ou aéroport" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12"><button id="qb">Ajouter</button></form>
+    <div class="nt"><p id="wx" hidden></p><button id="sim" hidden>Quitter</button></div>
+  </header>
+  <main>
+    <section id="v-vols" class="view">
+      <div class="bar"><div class="seg" id="dirs" role="group" aria-label="Arrivées ou départs"><button data-d="all">Tout</button><button data-d="in">Arrivées</button><button data-d="out">Départs</button><button data-d="me" id="dme" hidden>À moi</button></div>
+        <details id="more"><summary id="fsum">Filtrer</summary><div class="fgrid">
+          <label>Recherche<input id="f-q" placeholder="Immat, ville, poste"></label>
+          <label>Société<select id="f-co"></select></label><label>Aéroport<select id="f-ap"></select></label><label>Service à faire<select id="f-svc"></select></label>
+          <button id="clear" class="warn">Vider ma liste</button>
+        </div></details></div>
+      <div id="list"></div>
+    </section>
+    <section id="v-ap" class="view" hidden>
+      <div id="v-import"></div><div id="ap-hd"></div>
+      <div class="fgrid" id="ap-f"><label>Étape<select id="a-ph"><option value="">Toutes</option><option value="in">Semblent arriver</option><option value="gnd">Au sol</option><option value="air">Autres en vol</option></select></label>
+      <label>Société (avions au sol)<select id="a-co"></select></label><label>Recherche<input id="a-q" placeholder="Immat, type, indicatif"></label>
+      <label class="ck"><input type="checkbox" id="a-biz" checked>Aviation d’affaires seulement</label></div>
+      <div id="ap-list"></div>
+    </section>
+    <section id="v-cfg" class="view" hidden></section>
+    <aside id="detail" hidden aria-label="Détail du vol"></aside>
+    <section id="v-map"><div id="map"></div><p id="meteo" hidden></p>
+      <details id="mf"><summary>Filtres carte</summary><div class="fgrid">
+        <label class="ck"><input type="checkbox" id="m-all">Afficher aussi les autres avions</label><label class="ck"><input type="checkbox" id="m-biz">Jets et turboprops d’affaires</label>
+        <label class="ck"><input type="checkbox" id="m-gnd" checked>Avions au sol</label><label class="ck"><input type="checkbox" id="m-air" checked>Avions en l’air</label>
+        <label>Altitude max <output id="m-out"></output><input type="range" id="m-alt" min="2000" max="45000" step="1000" value="45000"></label>
+      </div></details>
+      <div class="foot"><div id="vacbar" hidden><span id="vacinfo"></span><label class="fb"><span id="vacpick">Choisir le fichier</span><input class="sr" type="file" id="vacfile" accept="application/pdf,image/*"></label><a href="https://www.sia.aviation-civile.gouv.fr/" target="_blank" rel="noopener">Site du SIA</a></div>
+      <div class="seg" id="base" role="group" aria-label="Fond de carte"><button data-b="plan">Plan</button><button data-b="sat">Satellite</button><button data-b="ign">IGN</button><button data-b="vac">VAC</button></div>
+      <div class="goto"><button id="g-lbg"></button><button id="g-all">Tous mes avions</button></div></div>
+    </section>
+  </main>
+  <nav id="tabs"><button data-t="vols" aria-pressed="true">Ma journée</button><button data-t="ap" aria-pressed="false">Ajouter</button><button data-t="map" aria-pressed="false">Carte</button><button data-t="cfg" aria-pressed="false">Réglages</button></nav>
+</div>
+<form id="login" hidden><b class="logo">AuBloc</b><p id="l-txt"></p><div id="lname" hidden><label for="name">Prénom</label><input id="name" autocomplete="given-name" maxlength="24"></div><label for="code">Code</label><input id="code" type="password" minlength="6" autocomplete="current-password" required><button>Entrer</button><p id="l-err" role="alert"></p></form>
+<div id="vac" hidden></div>
+<div id="toast" role="status"></div>
+<script src="vendor/leaflet.js"></script><script type="module" src="app.js"></script>
+</body></html>

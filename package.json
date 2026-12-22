@@ -1,0 +1,23 @@
+{
+  "name": "aubloc",
+  "version": "1.0.0",
+  "description": "Suivi de vols pour agent de piste au Bourget",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@fontsource/b612": "^5.3.1",
+    "@fontsource/b612-mono": "^5.3.1",
+    "http_ece": "^1.2.3",
+    "leaflet": "^1.9.4",
+    "pdfjs-dist": "^6.5.438",
+    "wrangler": "^4.176.2"
+  },
+  "type": "module",
+  "private": true
+}
