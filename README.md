@@ -67,6 +67,10 @@ Il faut un Raspberry Pi, une clé USB RTL-SDR et une antenne 1090 MHz, avec un d
 2. Copie le dossier `antenne` sur le Raspberry Pi.
 3. Lance `sudo sh installer.sh https://aubloc.<compte>.workers.dev CLE`. La dernière ligne doit afficher « OK ».
 
+## Captures du planning
+
+Ajouter > choisis, glisse ou colle (Ctrl+V) des captures du tableau Handlings. Elles sont lues sur l'appareil, sans envoi ni clé. L'appli montre ce qui est nouveau, modifié ou inchangé avant d'enregistrer. La ligne de titres du tableau doit être visible, et une ligne coupée est signalée.
+
 ## Fonds de carte
 
 Plan (OpenStreetMap), Satellite (photo aérienne IGN, France seulement), IGN (Plan IGN) et VAC. Pour la carte VAC ou de stationnement : télécharge le PDF sur le site du SIA, choisis-le dans Carte > VAC, puis touche deux repères pour la placer. Elle reste sur l'appareil et n'est pas mise à jour toute seule : remplace-la à chaque nouvelle édition.
@@ -75,7 +79,6 @@ Plan (OpenStreetMap), Satellite (photo aérienne IGN, France seulement), IGN (Pl
 
 | Commande | Effet |
 |---|---|
-| `npx wrangler secret put ANTHROPIC_API_KEY` | Lit les captures d'écran directement dans l'appli (clé API payante à l'usage) |
 | `npx wrangler secret put ADSBLOL_KEY` | Utilise une clé adsb.lol, avec un quota plus élevé |
 
 ## Comment les heures sont obtenues

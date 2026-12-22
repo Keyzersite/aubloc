@@ -7,8 +7,8 @@ import { makeVapid, sendPush, b64, unb64 } from './push.js';
 import { readShot } from './vision.js';
 
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
-const CFG = { lead: 30, lead2: 10, stdLead: 30, watch: { on: true, from: 6, to: 23, unk: false }, taxi: 6, base: 'LFPB', mine: 'Jet Aviation', spots: [], notify: { unplanned: true, tojet: true, soon2: true, mismatch: true, swap: true, notoff: true, elsewhere: true, leave: true, takeoff: true, seen: true, appr: false, soon: true, landing: true, bloc: true, delay: true, goaround: true, std: true, offblock: false, gone: true, squawk: true } };
-const MAXV = 80, rwCache = {};
+const CFG = { lead: 30, lead2: 10, stdLead: 30, watch: { on: true, from: 6, to: 23, unk: false }, taxi: 6, base: 'LFPB', mine: 'Jet Aviation', spots: [], icons: [], notify: { unplanned: true, tojet: true, soon2: true, mismatch: true, swap: true, notoff: true, elsewhere: true, leave: true, takeoff: true, seen: true, appr: false, soon: true, landing: true, bloc: true, delay: true, goaround: true, std: true, offblock: false, gone: true, squawk: true } };
+const MAXV = 200, rwCache = {};
 const runways = c => rwCache[c] ||= E.toRw(RUNWAYS[c]);
 const apt = c => { const a = E.airport(AIRPORTS, c); return a && { icao: a[0], iata: a[1], lat: a[2], lon: a[3], elev: a[4], city: a[5].split(',')[0] }; };
 
@@ -102,6 +102,7 @@ export class Tracker extends DurableObject {
           if (!E.validReg(c.reg)) { refus.push(c.reg || '?'); continue; }
           const sta = +x.sta || null, std = +x.std || null;
           // même avion, même créneau : on complète au lieu de créer un doublon
+          if (x.sync) { const r = await this.sync(c, sta, std, x); if (r) { made.push(r); continue; } if (c.cancelled) continue; }
           const same = [...this.visits.values()].find(v => v.reg === c.reg && !E.finished(v, now) && (!sta || !v.sta || Math.abs(v.sta - sta) < 3 * 3600000));
           const v = same || { id: crypto.randomUUID().slice(0, 8), reg: c.reg, created: now, st: E.newState(), services: [], dest: this.cfg.base };
           if (c.dest && apt(c.dest) && !['taxiin', 'bloc', 'taxiout', 'gone'].includes(v.st.phase)) v.dest = apt(c.dest).icao;
@@ -115,7 +116,7 @@ export class Tracker extends DurableObject {
           if (!same && this.visits.size >= MAXV) this.purge(now);
           this.visits.set(v.id, v); await this.save(v); made.push(v.id);
         }
-        if (made.length) await this.note(me, made.length === 1 ? `ajoute ${this.visits.get(made[0]).reg}` : `importe ${made.length} vols`);
+        if (made.length) await this.note(me, visits.some(x => x.sync) ? `met à jour ${made.length} vol${made.length > 1 ? 's' : ''} depuis une capture` : made.length === 1 ? `ajoute ${this.visits.get(made[0]).reg}` : `importe ${made.length} vols`);
         await this.wake();
         return json({ made, refus });
       }
@@ -155,6 +156,7 @@ export class Tracker extends DurableObject {
         if (Array.isArray(b.spots)) this.cfg.spots = b.spots.slice(0, 200).map(z => ({ n: String(z.n || '').slice(0, 40), lat: n(z.lat, -90, 90, 0), lon: n(z.lon, -180, 180, 0), r: n(z.r, 30, 800, 80) })).filter(z => z.n);
         await this.ctx.storage.put('cfg', this.cfg); return json({ cfg: this.cfg });
       }
+      if (p === 'icons' && M === 'POST') { const b = await req.json(); for (const q of (Array.isArray(b.icons) ? b.icons : []).slice(0, 20)) if (/^\d{144}$/.test(q?.sig)) this.cfg.icons = [...this.cfg.icons.filter(o => o.sig !== q.sig), { sig: q.sig, name: String(q.name || '').trim().slice(0, 40) }].slice(-60); await this.ctx.storage.put('cfg', this.cfg); return json({ ok: 1 }); }
       if (p === 'rxkey' && M === 'POST') { if (!me.admin) return no(); this.rxKey = b64(crypto.getRandomValues(new Uint8Array(24))); await this.ctx.storage.put('rxKey', this.rxKey); return json({ key: this.rxKey }); }
       if (p === 'push' && M === 'POST') {
         const { sub, off } = await req.json();
@@ -170,6 +172,18 @@ export class Tracker extends DurableObject {
       }
       return json({ error: 'Inconnu' }, 404);
     } catch (e) { console.error(e); return json({ error: 'Erreur du serveur' }, 500); }
+  }
+  /** Capture plus récente du planning : elle fait foi pour les horaires. Renvoie l'id mis à jour, ou null si le vol est nouveau. */
+  async sync(c, sta, std, x) {
+    const now = Date.now(), gap = v => Math.min(sta && v.sta ? Math.abs(v.sta - sta) : 9e15, std && v.std ? Math.abs(v.std - std) : 9e15, v.auto || (!v.sta && !v.std) ? 0 : 9e15);
+    const v = [...this.visits.values()].filter(v => E.bare(v.reg) === E.bare(c.reg) && !E.finished(v, now)).sort((a, b) => gap(a) - gap(b))[0]; if (!v || gap(v) > 12 * 3600000) return null;
+    if (c.cancelled) { v.done = true; await this.save(v); return v.id; }
+    if (sta && sta !== v.sta) { v.sta = sta; v.st.late = 0; v.st.events = v.st.events.filter(e => e.k !== 'notoff'); } if (std && std !== v.std) { v.std = std; v.st.stdr = false; }
+    for (const k of ['from', 'to', 'stand', 'cs']) if (c[k]) v[k] = c[k]; for (const k of ['paxIn', 'paxOut']) if (c[k] != null) v[k] = c[k];
+    if (c.type) { v.tp = c.type; if (!v.st.last) v.type = c.type; }
+    for (const s of c.services) { const o = v.services.find(q => q.n === s.n); if (!o) v.services.push(s); else if (s.done && !o.done) { o.done = true; o.by = 'planning'; o.at = null; } }
+    if (c.arrived && v.sta && v.sta <= now && ['wait', 'origin'].includes(v.st.phase)) E.mark(v, 'bloc', v.sta, true);
+    v.auto = false; v.handler ||= c.handler || this.cfg.mine; await this.remember(v, v.handler); this.dropScan(v.reg); await this.save(v); return v.id;
   }
   state(now, me, sel) {
     return {

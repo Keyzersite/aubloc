@@ -85,7 +85,8 @@ function row(m) {
 function fill(id, o) { const e = $(id), k = JSON.stringify(o); if (e.k === k || document.activeElement === e) return; const v = e.value; e.k = k; e.innerHTML = o.map(([a, b]) => `<option value="${esc(a)}">${esc(b)}</option>`).join(''); e.value = o.some(x => x[0] === v) ? v : ''; }
 /** Arrivées sans société connue : visibles, sans alerte. */
 function radar() {
-  const r = S.radar || []; if (!r.length) return S.watching ? `<p class="wn">Veille active : les imprévus pour ${esc(S.cfg.mine)} s’affichent en rouge en haut.</p>` : '';
+  if (S.watching && !S.cfg.spots.some(z => z.n === S.cfg.mine)) return `<p class="al">Place la zone ${esc(S.cfg.mine)} dans Réglages pour repérer les imprévus.</p>`;
+  const r = S.radar || []; if (!r.length) return S.watching ? `<p class="wn">Veille active : les imprévus pour ${esc(S.cfg.mine)} s’affichent en rouge en haut.</p>` : S.cfg.watch.on ? `<p class="wn">Veille des imprévus en pause. Elle reprend à ${S.cfg.watch.from} h.</p>` : '<p class="wn">Veille des imprévus coupée dans Réglages.</p>';
   return `<details id="rad" ${$('rad')?.open ? 'open' : ''}><summary>${r.length} autre${r.length > 1 ? 's' : ''} arrivée${r.length > 1 ? 's' : ''}, société inconnue</summary>${r.map(q => `<div class="ar"><span class="plate">${esc(q.reg)}</span><button class="pri" data-take="${esc(q.reg)}">Ajouter</button><span class="meta"><span>${esc(E.typeName(q.type) || 'Type inconnu')}</span><span>${q.phase === 'bloc' ? 'garé' : q.phase === 'taxiin' ? 'atterri, roule' : q.eta ? `atterrissage vers ${hm(q.eta)}` : 'en finale'}</span></span></div>`).join('')}</details>`;
 }
 function drawList() {
@@ -98,7 +99,7 @@ function drawList() {
   const f = m => ok(m, dir); let day = '', h = '';
   for (const m of cur.filter(f)) { const d = m.t ? dayName(m.t) : 'Sans heure'; if (d !== day) h += `<h2 class="day">${esc(day = d)}</h2>`; h += row(m); }
   const o = old.filter(f), open = $('old')?.open;
-  $('list').innerHTML = !S.visits.length ? '<div class="empty"><h2>Aucun avion</h2><p>Tape une immatriculation en haut, ou va dans Ajouter pour entrer toute ta journée.</p></div>' : (hot.length ? `<h2 class="day">Pas au planning</h2>${hot.map(v => row(moves(v)[0])).join('')}` : '') + (h || '<p class="empty">Rien à venir ici.</p>') + radar() + (o.length ? `<details id="old" ${open ? 'open' : ''}><summary>Déjà fait (${o.length})</summary>${o.map(row).join('')}</details>` : '');
+  $('list').innerHTML = !S.visits.length ? '<div class="empty"><h2>Aucun avion</h2><p>Tape une immatriculation en haut, ou va dans Ajouter et mets une capture de ton planning.</p></div>' + radar() : (hot.length ? `<h2 class="day">Pas au planning</h2>${hot.map(v => row(moves(v)[0])).join('')}` : '') + (h || '<p class="empty">Rien à venir ici.</p>') + radar() + (o.length ? `<details id="old" ${open ? 'open' : ''}><summary>Déjà fait (${o.length})</summary>${o.map(row).join('')}</details>` : '');
 }
 
 // --- Détail --------------------------------------------------------------------
@@ -241,25 +242,62 @@ $('ap-hd').onclick = async e => { const b = e.target.dataset.base; if (b) { awai
 for (const i of ['a-ph', 'a-co', 'a-q', 'a-biz']) $(i).addEventListener('input', () => { drawAp(); drawMap(); });
 
 // --- Import --------------------------------------------------------------------
+let shot = null;                                                                          // dernière lecture : {rows, cuts, icons, total}
 function drawImport() {
-  $('v-import').innerHTML = `<h2>Ajouter toute ta journée</h2>
-  <label class="drop" for="shot">${api.demo ? 'Captures d’écran<br><small>Lecture indisponible dans la démo. Colle une liste ci-dessous pour essayer.</small>' : S.vision ? 'Choisir des captures d’écran<br><small>ou les déposer ici</small>' : 'Lecture directe des captures non activée<br><small>Envoie-les à Claude dans la conversation, puis colle sa réponse ci-dessous.</small>'}<input class="sr" type="file" id="shot" accept="image/*" multiple ${S.vision && !api.demo ? '' : 'disabled'}></label>
-  <label for="paste">Coller une liste</label><textarea id="paste" rows="6" placeholder="F-HABC 14:30 16:00 LFMN LSGG 4 pax GPU carburant"></textarea>
-  <p><small>Une ligne par avion : immatriculation, arrivée, départ, provenance, destination, passagers, services. Seule l’immatriculation est obligatoire. Ajoute Z pour une heure UTC.</small></p>
-  <div class="row"><button class="pri" id="read">Lire la liste</button></div><div id="pv"></div><p><small>Ne mets pas de nom de passager : l’appli n’en a pas besoin.</small></p>`;
+  $('v-import').innerHTML = `<h2>Mettre à jour avec une capture</h2><label class="drop" for="shot">${api.demo ? 'Lecture indisponible dans l’aperçu<br><small>Elle marche dans l’appli en ligne.</small>' : 'Choisir une ou plusieurs captures<br><small>Tu peux aussi les glisser ici, ou les coller avec Ctrl+V.</small>'}<input class="sr" type="file" id="shot" accept="image/*" multiple ${api.demo ? 'disabled' : ''}></label>
+  <p id="sp" role="status" hidden></p><div id="sv"></div><p><small>L’image est lue sur ton appareil et n’est pas envoyée. Remets une capture aussi souvent que tu veux : les vols connus sont mis à jour, sans doublon.</small></p>
+  <details id="pl"><summary>Coller une liste écrite</summary><label for="paste">Une ligne par avion</label><textarea id="paste" rows="5" placeholder="F-HABC 14:30 16:00 LFMN LSGG 4 pax GPU carburant"></textarea><p><small>Seule l’immatriculation est obligatoire. Ajoute Z pour une heure UTC. Pas de nom de passager.</small></p><button class="pri" id="read">Lire la liste</button><div id="pv"></div></details>`;
   $('read').onclick = () => { try { prev = E.parsePlan($('paste').value).map(x => ({ ...x, handler: x.handler || S.cfg.mine })); prev.length ? drawPv() : toast('Aucune immatriculation reconnue.', 1); } catch { toast('Texte illisible. Vérifie qu’il est collé en entier.', 1); } };
-  $('shot').onchange = e => shots([...e.target.files]); const d = document.querySelector('.drop'); d.ondragover = e => e.preventDefault(); d.ondrop = e => { e.preventDefault(); if (!$('shot').disabled) shots([...e.dataTransfer.files]); };
-  drawPv();
+  $('shot').onchange = e => { shots([...e.target.files]); e.target.value = ''; }; const d = document.querySelector('.drop'); d.ondragover = e => e.preventDefault(); d.ondrop = e => { e.preventDefault(); shots([...e.dataTransfer.files]); };
+  drawPv(); drawShot();
 }
+document.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/')); if (!f.length || !S || api.demo || !$('login').hidden) return; e.preventDefault(); if (tab !== 'ap') go('ap'); shots(f); });
+let reading = false;
 async function shots(files) {
-  for (const f of files.filter(f => f.type.startsWith('image/')).slice(0, 8)) {
-    toast(`Lecture de ${f.name}…`);
-    try {
-      const im = await createImageBitmap(f), k = Math.min(1, 2200 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-      const r = await call('POST', 'shot', { media: 'image/jpeg', image: c.toDataURL('image/jpeg', .9).split(',')[1] });
-      for (const x of (r.vols || []).map(E.clean)) if (x.reg && !prev.some(p => p.reg === x.reg && p.sta === x.sta)) prev.push({ ...x, handler: x.handler || S.cfg.mine }); drawPv();
-    } catch (e) { if (!e.message) toast('Image illisible.', 1); }
-  }
+  files = files.filter(f => f.type.startsWith('image/')).slice(0, 15); if (!files.length || api.demo) return; if (reading) return toast('Une lecture est déjà en cours.'); reading = true;
+  const say = t => { const p = $('sp'); if (p) { p.hidden = !t; p.textContent = t; } }; shot ||= { rows: [], cuts: [], icons: [], total: null }; const errs = [];
+  try {
+    const C = await import('./capture.js'); say('Préparation de la lecture, plus longue la première fois…');
+    for (const [i, f] of files.entries()) {
+      try {
+        const r = await C.readTable(await C.toCanvas(f), (a, b) => say(`Capture ${i + 1}/${files.length} : avion ${a} sur ${b}`)); shot.total = r.total ?? shot.total;
+        for (const q of r.icons) if (!C.sameIcon(shot.icons, q.sig)) shot.icons.push(q);
+        for (const v of r.vols) { for (const k of ['from', 'to']) if (v[k] && !S.names[v[k]]) { const a = await api.call('GET', 'airport/' + v[k]); if (a.data.error) v.doubt.push(k); } if (!E.validReg(v.reg)) v.doubt.push('reg'); shot.rows = [...shot.rows.filter(o => !(o.reg === v.reg && o.sta === v.sta && o.std === v.std)), v]; }
+        shot.cuts.push(...r.cuts);
+      } catch (e) { errs.push(e.message || 'illisible'); }
+    }
+    shot.cuts = [...new Set(shot.cuts)].filter(c => !shot.rows.some(v => v.reg === c)); shot.C = C;
+  } catch { errs.push('Le lecteur n’a pas pu se charger. Vérifie ta connexion.'); }
+  reading = false; say(''); if (errs.length) toast([...new Set(errs)].join(' '), 1); if (!shot.rows.length) shot = null; drawShot(); $('sv')?.scrollIntoView({ block: 'start' });
+}
+const svcOf = v => { const l = [...(S.cfg.icons || []), ...shot.C.KNOWN], o = []; for (const i of v.ic) { const n = shot.C.sameIcon(l, i.sig)?.name; if (!n) continue; const q = o.find(x => x.n === n); q ? q.done &&= i.done : o.push({ n, done: i.done }); } return o; };
+/** Compare une ligne lue au planning en cours. */
+function diff(v) {
+  const sta = when(v.sta), std = when(v.std), gap = o => Math.min(sta && o.sta ? Math.abs(o.sta - sta) : 9e15, std && o.std ? Math.abs(o.std - std) : 9e15, o.auto || (!o.sta && !o.std) ? 0 : 9e15), o = S.visits.filter(o => !o.fin && E.bare(o.reg) === E.bare(v.reg)).sort((a, b) => gap(a) - gap(b))[0];
+  if (v.cancelled) return { k: 'x', t: 'Annulé dans FBO One' }; if (!o || gap(o) > 432e5) return { k: 'n', t: 'Nouveau' }; const c = [];
+  if (sta && o.sta !== sta) c.push(`arrivée ${o.sta ? inp(o.sta) + ' → ' : ''}${inp(sta)}`); if (std && o.std !== std) c.push(`départ ${o.std ? inp(o.std) + ' → ' : ''}${inp(std)}`);
+  for (const [k, n] of [['stand', 'poste'], ['paxIn', 'pax arrivée'], ['paxOut', 'pax départ'], ['from', 'provenance'], ['to', 'destination']]) if (v[k] != null && v[k] !== '' && String(o[k] ?? '') !== String(v[k])) c.push(`${n} ${o[k] != null && o[k] !== '' ? o[k] + ' → ' : ''}${v[k]}`);
+  for (const s of svcOf(v)) { const q = o.services.find(x => x.n === s.n); if (!q) c.push(`${s.n} ajouté`); else if (s.done && !q.done) c.push(`${s.n} fait`); } if (o.auto) c.push('n’est plus un imprévu');
+  return c.length ? { k: 'm', t: 'Modifié : ' + c.join(', ') } : { k: 's', t: 'Inchangé' };
+}
+const DN = { reg: 'immatriculation', sta: 'arrivée', std: 'départ', from: 'provenance', to: 'destination', pax: 'pax' };
+function drawShot() {
+  const b = $('sv'); if (!b) return; if (!shot) { b.innerHTML = ''; return; } const ds = shot.rows.map(diff), n = k => ds.filter(d => d.k === k).length, ask = shot.icons.filter(q => !shot.C.sameIcon([...(S.cfg.icons || []), ...shot.C.KNOWN], q.sig)), pl = (x, t) => `${x} ${t}${x > 1 ? 's' : ''}`;
+  b.innerHTML = `<h2>${pl(shot.rows.length, 'avion')} lu${shot.rows.length > 1 ? 's' : ''}${shot.total ? ` sur ${shot.total} dans FBO One` : ''}</h2>
+  ${shot.cuts.length ? `<p class="late">Ligne coupée : ${esc(shot.cuts.join(', '))}. Fais une autre capture un peu plus bas pour l’ajouter.</p>` : ''}
+  ${ask.length ? `<div class="cc"><b>Que veulent dire ces icônes ?</b><p><small>Demandé une seule fois pour toute l’équipe. Laisse vide si tu ne sais pas encore.</small></p>${ask.map((q, i) => `<label class="ico"><img src="${q.url}" alt="Icône ${i + 1}" width="40" height="40"><input data-ic="${i}" maxlength="40" list="svl" placeholder="Nom du service"></label>`).join('')}<datalist id="svl">${E.SERVICES.map(s => `<option>${esc(s)}`).join('')}</datalist><button id="icok">Enregistrer ces noms</button></div>` : ''}
+  <button class="pri wideb" id="ssave">${n('n') + n('m') + n('x') ? `Mettre à jour : ${[n('n') && pl(n('n'), 'nouveau').replace('nouveaus', 'nouveaux'), n('m') && pl(n('m'), 'modifié'), n('x') && pl(n('x'), 'annulé')].filter(Boolean).join(', ')}` : 'Rien de nouveau, fermer'}</button>
+  ${shot.rows.map((v, i) => `<details class="sr2 ${v.doubt.length ? 'bad' : ''}" ${v.doubt.length ? 'open' : ''}><summary><span><b>${esc(v.reg || '?')}</b> ${esc(v.type)} <span class="k${ds[i].k}">${esc(ds[i].t)}</span>${v.doubt.length ? `<br><span class="late">À vérifier : ${esc([...new Set(v.doubt)].map(d => DN[d] || d).join(', '))}</span>` : ''}</span></summary><div class="f" data-r="${i}">${field('reg', 'Immatriculation', v.reg)}${field('type', 'Type', v.type)}${field('sta', 'Arrivée', v.sta && inp(when(v.sta)))}${field('std', 'Départ', v.std && inp(when(v.std)))}${field('from', 'Vient de', v.from)}${field('to', 'Va à', v.to)}${field('paxIn', 'Pax arrivée', v.paxIn, '', 'numeric')}${field('paxOut', 'Pax départ', v.paxOut, '', 'numeric')}${field('stand', 'Poste', v.stand)}<button data-rx="${i}" class="warn">Ne pas importer</button></div></details>`).join('')}
+  <div class="row"><button id="sdrop">Annuler</button></div>`;
+  b.onchange = e => { const r = e.target.closest('[data-r]'); if (!r) return; const v = shot.rows[r.dataset.r], k = e.target.name; v[k] = /^pax/.test(k) ? (e.target.value === '' ? null : +e.target.value) : k === 'sta' || k === 'std' ? e.target.value : e.target.value.toUpperCase(); v.doubt = v.doubt.filter(d => d !== (/^pax/.test(k) ? 'pax' : k)); };
+  b.onclick = e => { const x = e.target.dataset.rx; if (x != null) { shot.rows.splice(x, 1); if (!shot.rows.length) shot = null; drawShot(); } };
+  if ($('icok')) $('icok').onclick = async () => { const l = [...b.querySelectorAll('[data-ic]')].map(i => ({ sig: ask[i.dataset.ic].sig, name: i.value.trim() })).filter(q => q.name); if (!l.length) return toast('Écris au moins un nom.', 1); await act('POST', 'icons', { icons: l }); drawShot(); toast('Icônes enregistrées'); };
+  $('sdrop').onclick = () => { shot = null; drawShot(); };
+  $('ssave').onclick = async () => {
+    const bad = shot.rows.find(v => !E.validReg(E.normReg(v.reg)) || (v.sta && !when(v.sta)) || (v.std && !when(v.std)) || (!v.sta && !v.std)); if (bad) return toast(`Vérifie ${bad.reg || 'la ligne sans immatriculation'} : immatriculation ou heure manquante.`, 1);
+    const go1 = shot.rows.filter(v => diff(v).k !== 's'); if (go1.length) { const l = go1.map(v => ({ ...sched({ ...v, services: svcOf(v) }), ic: undefined, sync: true, cancelled: v.cancelled, handler: S.cfg.mine })); for (let i = 0; i < l.length; i += 40) await call('POST', 'visits', { visits: l.slice(i, i + 40) }); toast(`Planning à jour : ${go1.length} vol${go1.length > 1 ? 's' : ''}`); }
+    shot = null; drawShot(); await refresh(); go('vols'); draw();
+  };
 }
 function drawPv() {
   if (!$('pv')) return; $('pv').innerHTML = !prev.length ? '' : `<h2>${prev.length} vol${prev.length > 1 ? 's' : ''} à vérifier</h2>` + prev.map((p, i) => `<div class="pv f" data-i="${i}">${field('reg', 'Immatriculation', p.reg)}${field('sta', 'Arrivée', p.sta, 'HH:MM')}${field('std', 'Départ', p.std, 'HH:MM')}${field('from', 'Provenance', p.from)}${field('to', 'Destination', p.to)}${field('paxIn', 'Pax arrivée', p.paxIn, '', 'numeric')}${field('paxOut', 'Pax départ', p.paxOut, '', 'numeric')}${field('stand', 'Poste', p.stand)}${field('dest', 'Aéroport (OACI)', p.dest || base())}${field('handler', 'Société', p.handler)}<p class="wide">${p.services.length ? esc(p.services.map(s => s.n).join(', ')) : 'Aucun service'}${p.notes ? '<br>' + esc(p.notes) : ''}</p><button data-x="${i}">Retirer</button></div>`).join('') + `<div class="row"><button class="pri" id="addall">Suivre ces ${prev.length} vols</button></div>`;

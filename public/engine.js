@@ -386,7 +386,7 @@ export function parsePlan(text) {
 export function clean(x) {
   const n = k => { const q = parseInt(x[k], 10); return Number.isFinite(q) && q >= 0 && q < 1000 ? q : null; }, s = (k, m = 80) => x[k] == null ? '' : String(x[k]).slice(0, m).trim();
   return {
-    reg: normReg(s('reg', 12)), type: s('type', 6).toUpperCase(), from: s('from', 4).toUpperCase(), to: s('to', 4).toUpperCase(), sta: s('sta', 20), std: s('std', 20), cs: s('cs', 30), arrived: !!x.arrived || /\dA$/.test(s('sta', 20)),
+    reg: normReg(s('reg', 12)), type: s('type', 6).toUpperCase(), from: s('from', 4).toUpperCase(), to: s('to', 4).toUpperCase(), sta: s('sta', 20), std: s('std', 20), cs: s('cs', 30), cancelled: !!x.cancelled, arrived: !!x.arrived || /\dA$/.test(s('sta', 20)),
     paxIn: n('paxIn'), paxOut: n('paxOut'), stand: s('stand', 20), handler: s('handler', 40), dest: s('dest', 4).toUpperCase(), notes: s('notes', 600), vip: !!x.vip,
     services: (Array.isArray(x.services) ? x.services : []).map(y => ({ n: String(y?.n ?? y).slice(0, 40), done: !!y?.done })).filter(y => y.n).slice(0, 25),
   };
